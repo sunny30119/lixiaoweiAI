@@ -234,10 +234,15 @@
   function chineseVoices() {
     return voiceList.filter(isChinese).sort((a, b) => scoreVoice(b) - scoreVoice(a));
   }
+  function voicesInfo() {
+    return chineseVoices().map(v => ({ name: v.name, lang: v.lang, local: !!v.localService, isDefault: !!v.default }));
+  }
   function loadVoices() {
     if (!supported) return;
     try { voiceList = synth.getVoices() || []; } catch (e) { voiceList = []; }
-    if (voiceList.length) { readyResolve(); emit("voices", Voice.voices()); }
+    // 注意：這裡不能寫 Voice.voices()——新版 Chrome 一開網頁就給聲音清單，
+    // 這時下面的 Voice 物件還沒建好，會整個檔案當掉、完全沒聲音（2026-12-04 修）
+    if (voiceList.length) { readyResolve(); emit("voices", voicesInfo()); }
   }
   if (supported) {
     loadVoices();
@@ -398,9 +403,7 @@
     ready,
     textFor, spokenText, toSpeech, splitSentences,
     speak, stop, unlock, on, off,
-    voices() {
-      return chineseVoices().map(v => ({ name: v.name, lang: v.lang, local: !!v.localService, isDefault: !!v.default }));
-    },
+    voices: voicesInfo,
     allVoiceCount() { return voiceList.length; },
     voiceFor(style) { const v = pickVoice(style || settings.style); return v ? v.name : ""; },
     setVoice(name, style) {
