@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>語音試聽</title>
+<style>
+  :root { --bg:#fafaf7; --card:#fff; --ink:#222; --muted:#666; --line:#ddd; --teacher:#1d5fb4; --gossip:#c2410c; --ok:#15803d; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1b1d; --card:#26262a; --ink:#eee; --muted:#aaa; --line:#3a3a40; --teacher:#7fb0ff; --gossip:#ff9a62; --ok:#4ade80; --bad:#f87171; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 14px 0; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  select, input[type=text], textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); max-width: 100%; }
+  textarea { width: 100%; min-height: 70px; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.go { color: #fff; border: none; }
+  .teacher button.go { background: var(--teacher); }
+  .gossip button.go { background: var(--gossip); }
+  .teacher h2 { color: var(--teacher); } .gossip h2 { color: var(--gossip); }
+  .line { padding: 6px 8px; border-left: 3px solid var(--line); margin: 6px 0; cursor: pointer; border-radius: 4px; }
+  .line:hover { background: var(--bg); }
+  .line.now { border-left-color: currentColor; background: var(--bg); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+  .scroll { overflow-x: auto; }
+  #log { font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  code { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>語音試聽：兩種口氣</h1>
+  <div class="muted">用瀏覽器內建的語音念講解（免費）。第一次請先點一下畫面上任何按鈕，iPhone 才會准許發聲。</div>
+
+  <section>
+    <h2>狀態</h2>
+    <div id="status">檢查中……</div>
+  </section>
+
+  <section>
+    <h2>設定</h2>
+    <div class="row">
+      <label><input type="checkbox" id="enabled"> 開啟語音</label>
+      <label>語速 <input type="range" id="rate" min="0.5" max="2" step="0.05"> <span id="rateVal"></span></label>
+    </div>
+    <div class="row">
+      <label>老師的聲音 <select id="vTeacher"></select></label>
+    </div>
+    <div class="row">
+      <label>八卦的聲音 <select id="vGossip"></select></label>
+    </div>
+  </section>
+
+  <section class="teacher">
+    <h2>① 李小瑋老師的語氣（月相）</h2>
+    <div class="row"><button class="go" data-style="teacher">▶ 從頭念</button><button class="stopBtn">■ 停</button></div>
+    <div id="linesTeacher"></div>
+  </section>
+
+  <section class="gossip">
+    <h2>② 說八卦的方式（月相）</h2>
+    <div class="row"><button class="go" data-style="gossip">▶ 從頭念</button><button class="stopBtn">■ 停</button></div>
+    <div id="linesGossip"></div>
+  </section>
+
+  <section>
+    <h2>符號念法測試</h2>
+    <textarea id="free">F = m × a，速率 2 倍 → 動能 2²＝4 倍。水在 100°C 沸騰，時速 120 km/h，密度 0.69 g/cm³（課本 p.196）🌙</textarea>
+    <div class="row"><button id="freeSpeak">▶ 念這段</button><button class="stopBtn">■ 停</button></div>
+    <div class="muted">實際會念：</div>
+    <div id="freeOut"></div>
+  </section>
+
+  <section>
+    <h2>偵測到的中文聲音</h2>
+    <div class="scroll"><table><thead><tr><th>#</th><th>名稱</th><th>語言</th><th>本機</th></tr></thead><tbody id="voices"></tbody></table></div>
+  </section>
+
+  <section>
+    <h2>紀錄（speak / stop 的時間）</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script src="../app/voice.js"></script>
+<script>
+// 試聽頁：兩種口氣各念一段月相講解，可以換聲音、調語速。
+(function () {
+  const $ = id => document.getElementById(id);
+  const t0 = performance.now();
+  const log = msg => { $("log").textContent += ((performance.now() - t0) / 1000).toFixed(2) + "s  " + msg + "\n"; $("log").scrollTop = 1e9; };
+
+  // 同一段月相內容的兩種講法（科學內容一樣）
+  const TEACHER = [
+    "先猜猜看！月亮有時候圓、有時候彎彎的，你覺得是什麼原因？猜錯沒關係。",
+    "很多人都這樣想：是地球的影子遮住了。我們把圖畫出來。",
+    "重點來了：不管月球走到哪裡，它永遠都是「朝太陽的那一半」被照亮。",
+    "月球走到地球和太陽中間時，亮的那一半剛好背對我們，所以看不到月亮。這就是新月，農曆初一。",
+    "咦？滿月的時候，月球不是在地球影子後面嗎？為什麼沒被擋住？因為月球軌道斜了大約 5°。",
+    "一句話帶走：月相是我們看到月球亮面的多少，不是地球的影子。",
+  ];
+  const GOSSIP = [
+    "欸欸你知道嗎，大家都在傳「月亮變彎是被地球影子擋住」。",
+    "結果咧？完全不是這樣！我跟你講，這個超扯的。",
+    "內幕是：月球永遠有一半被太陽照亮，一直都是，從來沒停過。",
+    "月球跑到地球和太陽中間的時候，亮的那一半剛好背對我們，我們就看不到它。這叫新月，農曆初一。",
+    "偷偷跟你說，滿月時月球通常不會被地球影子擋到，因為它的軌道斜了大約 5°，會從影子上面或下面溜過去。",
+    "爆料完畢！月相是我們看到亮面的多少，不是影子。被影子擋住的那個叫月食，很少發生。",
+  ];
+
+  function renderLines(box, lines, style) {
+    box.innerHTML = "";
+    lines.forEach((text, i) => {
+      const d = document.createElement("div");
+      d.className = "line"; d.textContent = text; d.dataset.i = i;
+      d.onclick = () => playFrom(style, i, true);
+      box.appendChild(d);
+    });
+  }
+  renderLines($("linesTeacher"), TEACHER, "teacher");
+  renderLines($("linesGossip"), GOSSIP, "gossip");
+
+  // 一句一句念；按停或換別段就中斷
+  let run = 0;
+  async function playFrom(style, start, only) {
+    const my = ++run;
+    Voice.stop();
+    Voice.style = style;
+    const lines = style === "gossip" ? GOSSIP : TEACHER;
+    const box = style === "gossip" ? $("linesGossip") : $("linesTeacher");
+    for (let i = start; i < lines.length; i++) {
+      if (my !== run) break;
+      box.querySelectorAll(".line").forEach((el, k) => el.classList.toggle("now", k === i));
+      const a = performance.now();
+      await Voice.speak(lines[i]);
+      log(`[${style}] 第 ${i + 1} 句 speak() 結束，花 ${((performance.now() - a) / 1000).toFixed(2)} 秒`);
+      if (only) break;
+    }
+    box.querySelectorAll(".line").forEach(el => el.classList.remove("now"));
+  }
+  document.querySelectorAll("button.go").forEach(b => b.onclick = () => playFrom(b.dataset.style, 0, false));
+  document.querySelectorAll(".stopBtn").forEach(b => b.onclick = () => { run++; Voice.stop(); log("按了停"); });
+
+  // 符號念法
+  function showFree() {
+    const chunks = Voice.splitSentences(Voice.toSpeech($("free").value));
+    $("freeOut").innerHTML = chunks.map((c, i) => `<div class="line">${i + 1}. ${c.replace(/</g, "&lt;")}</div>`).join("");
+  }
+  $("free").addEventListener("input", showFree); showFree();
+  $("freeSpeak").onclick = async () => { run++; const a = performance.now(); await Voice.speak($("free").value); log(`符號測試 speak() 結束，花 ${((performance.now() - a) / 1000).toFixed(2)} 秒`); };
+
+  // 設定
+  $("enabled").checked = Voice.enabled;
+  $("enabled").onchange = e => { Voice.enabled = e.target.checked; log("語音開關：" + Voice.enabled); };
+  $("rate").value = Voice.rate; $("rateVal").textContent = Number(Voice.rate).toFixed(2) + " 倍";
+  $("rate").oninput = e => { Voice.rate = e.target.value; $("rateVal").textContent = Number(Voice.rate).toFixed(2) + " 倍"; };
+
+  function fillVoices() {
+    const list = Voice.voices();
+    $("voices").innerHTML = list.length
+      ? list.map((v, i) => `<tr><td>${i + 1}</td><td>${v.name}</td><td>${v.lang}</td><td>${v.local ? "是" : "否（要連網）"}</td></tr>`).join("")
+      : `<tr><td colspan="4">沒有偵測到中文聲音（會交給瀏覽器用預設聲音念，可能是英文腔）</td></tr>`;
+    ["teacher", "gossip"].forEach(style => {
+      const sel = style === "gossip" ? $("vGossip") : $("vTeacher");
+      sel.innerHTML = `<option value="">自動挑（目前：${Voice.voiceFor(style) || "瀏覽器預設"}）</option>` +
+        list.map(v => `<option value="${v.name.replace(/"/g, "&quot;")}">${v.name}（${v.lang}）</option>`).join("");
+      let saved = "";
+      try { saved = (JSON.parse(localStorage.getItem("tutorVoice") || "{}"))[style === "gossip" ? "voiceGossip" : "voiceTeacher"] || ""; } catch (e) {}
+      sel.value = saved;
+      sel.onchange = () => { Voice.setVoice(sel.value, style); fillVoices(); playFrom(style, 0, true); };
+    });
+    $("status").innerHTML = Voice.supported
+      ? `<span class="ok">✔ 這個瀏覽器支援語音</span>。所有聲音 ${Voice.allVoiceCount()} 個，中文聲音 ${list.length} 個。老師用：${Voice.voiceFor("teacher") || "（瀏覽器預設）"}；八卦用：${Voice.voiceFor("gossip") || "（瀏覽器預設）"}`
+      : `<span class="bad">✘ 這個瀏覽器不支援語音</span>，網頁會改用打字效果，不會出錯。`;
+  }
+  Voice.ready.then(fillVoices);
+  Voice.on("voices", fillVoices);
+  Voice.on("start", d => log(`start（切成 ${d.chunks.length} 小句）`));
+  Voice.on("end", d => log("end" + (d.stopped ? "（被停止）" : "")));
+  Voice.on("blocked", () => log("瀏覽器不准發聲：請先點一下畫面"));
+})();
+</script>
+</body>
+</html>

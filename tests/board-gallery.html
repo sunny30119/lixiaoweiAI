@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白板指令畫廊</title>
+<style>
+  /* 這頁只是給老師／開發者目視檢查白板指令用的，不給學生看 */
+  :root { --bg: #f6f4ee; --card: #fff; --ink: #1f2328; --muted: #6b7078; --line: #e2ded3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 20px; margin: 0 12px 0 0; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid #c9c4b6; background: #fff; cursor: pointer; }
+  button:hover { background: #fff8e0; }
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+  h2 { font-size: 18px; margin: 28px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+  .grid.big { grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 0; }
+  .card h3 { font-size: 15px; margin: 2px 4px 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card h3 button { font-size: 12px; padding: 2px 8px; }
+  svg.board { width: 100%; height: auto; display: block; background: #fff; border: 1px solid #eee; border-radius: 8px; }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre { font-size: 11px; white-space: pre-wrap; word-break: break-all; background: #faf9f6; padding: 8px; border-radius: 6px; max-height: 220px; overflow: auto; }
+  .wb-text { font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-weight: 600; }
+  @media (max-width: 420px) { .grid, .grid.big { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>白板指令畫廊</h1>
+  <button id="replayAll">全部重播</button>
+  <button id="speedBtn">速度 1×</button>
+  <button id="instantBtn">全部瞬間畫完</button>
+  <span id="status" style="color:var(--muted);font-size:13px"></span>
+</header>
+<main>
+  <h2>一、每一種指令</h2>
+  <div class="grid" id="single"></div>
+  <h2>二、綜合範例</h2>
+  <div class="grid big" id="combo"></div>
+  <h2>三、PromptBoard.gs 裡教 AI 的範例（直接讀 boardRules()）</h2>
+  <div class="grid big" id="rules"></div>
+</main>
+
+<script src="../whiteboard.js"></script>
+<script>
+// =====================================================
+// 畫廊：每張卡片一塊小白板，照指令畫出來，方便目視檢查
+// =====================================================
+const T = (text, at, o) => Object.assign({ type: "text", at, text, size: 20 }, o || {});
+
+// 一、每一種指令各一張
+const SINGLE = {
+  "line 直線／arrow 箭頭": [
+    { type: "line", from: [80, 120], to: [360, 120], color: "black" },
+    { type: "line", from: [80, 200], to: [360, 200], color: "gray", dash: true },
+    { type: "arrow", from: [420, 120], to: [720, 120], color: "red", width: 4 },
+    { type: "arrow", from: [420, 300], to: [700, 200], color: "blue" },
+    T("line", [220, 260], { align: "middle" }), T("arrow", [570, 360], { align: "middle" }),
+  ],
+  "circle／ellipse／rect／polygon": [
+    { type: "circle", at: [150, 200], r: 80, color: "blue", fill: "lightblue" },
+    { type: "ellipse", at: [400, 200], rx: 110, ry: 60, color: "purple" },
+    { type: "rect", at: [560, 130], w: 180, h: 140, color: "black", fill: "lightyellow" },
+    { type: "polygon", points: [[100, 480], [360, 480], [360, 340]], color: "green", fill: "lightgreen" },
+    { type: "curve", points: [[420, 460], [500, 340], [580, 460], [660, 340], [740, 460]], color: "orange" },
+  ],
+  "path 自由路徑／mark 圈重點": [
+    { type: "path", d: "M200,180 A80,80 0 0 0 200,340 Z", color: "orange", fill: "yellow" },
+    { type: "circle", at: [200, 260], r: 80, color: "darkgray" },
+    { type: "mark", at: [560, 260], r: 70 },
+    T("重點在這裡", [560, 260], { align: "middle", color: "red", size: 26 }),
+  ],
+  "text 文字（含自動換行、出界推回、防重疊）": [
+    { type: "text", at: [400, 60], text: "標題字 size 34", size: 34, color: "blue", align: "middle" },
+    { type: "text", at: [40, 150], text: "這是一段非常非常長的文字，用來測試白板會不會自動幫忙換行，不會跑出畫布外面去喔", size: 24 },
+    { type: "text", at: [790, 300], text: "我本來超出右邊", size: 24, color: "red" },
+    { type: "text", at: [400, 400], text: "重疊測試 A", size: 26, align: "middle", color: "purple" },
+    { type: "text", at: [410, 405], text: "重疊測試 B", size: 26, align: "middle", color: "green" },
+  ],
+  "axes 座標軸＋plot 資料點": [
+    { type: "axes", at: [110, 470], w: 560, h: 360, x: [0, 10], y: [0, 50], xLabel: "時間 t (s)", yLabel: "位置 x (m)", grid: true, id: "g" },
+    { type: "plot", axes: "g", points: [[0, 0], [2, 10], [4, 20], [6, 30], [8, 40]], dots: true, color: "blue", text: "等速" },
+  ],
+  "plot fn 函數（有負數範圍）": [
+    { type: "axes", at: [120, 500], w: 560, h: 420, x: [-4, 4], y: [-2, 8], xLabel: "x", yLabel: "y" },
+    { type: "plot", fn: "0.5x^2", color: "red", text: "y = ½x²" },
+    { type: "plot", fn: "x+2", color: "blue", dash: true },
+  ],
+  "dot 點／label 引線標籤": [
+    { type: "dot", at: [200, 300], text: "P(2, 3)", color: "red" },
+    { type: "circle", at: [520, 280], r: 70, color: "purple", fill: "lightgray" },
+    { type: "label", at: [520, 280], to: [660, 140], text: "細胞核" },
+    { type: "label", at: [460, 320], to: [330, 450], text: "左邊的標籤", color: "blue" },
+  ],
+  "angle 角度弧": [
+    { type: "line", from: [150, 420], to: [450, 420] }, { type: "line", from: [150, 420], to: [370, 200] },
+    { type: "angle", at: [150, 420], a: [450, 420], b: [370, 200], r: 60, text: "auto" },
+    { type: "line", from: [550, 420], to: [750, 420] }, { type: "line", from: [550, 420], to: [550, 220] },
+    { type: "angle", at: [550, 420], a: [750, 420], b: [550, 220], right: true },
+    T("直角符號", [600, 460]),
+  ],
+  "brace 大括號": [
+    { type: "line", from: [120, 160], to: [560, 160], width: 4 },
+    { type: "brace", from: [120, 180], to: [560, 180], text: "全長 10 m" },
+    { type: "line", from: [680, 120], to: [680, 460], width: 4 },
+    { type: "brace", from: [660, 120], to: [660, 460], text: "高 5 m" },
+  ],
+  "highlight 螢光筆": [
+    { type: "text", at: [80, 200], text: "月相不是地球的影子造成的", size: 30 },
+    { type: "highlight", at: [74, 180], w: 300, h: 40 },
+    { type: "highlight", at: [80, 300], w: 400, h: 60, color: "pink" },
+    T("粉紅色螢光筆", [100, 330]),
+  ],
+  "arrowArc 弧形箭頭": [
+    { type: "circle", at: [400, 280], r: 30, color: "blue", fill: "lightblue" },
+    { type: "arrowArc", at: [400, 280], r: 120, from: -30, to: 210, color: "purple" },
+    T("逆時針（to > from）", [400, 450], { align: "middle", color: "purple" }),
+    { type: "arrowArc", at: [400, 280], r: 70, from: 90, to: 0, color: "red", width: 2 },
+  ],
+  "spring 彈簧／wave 正弦波": [
+    { type: "ground", from: [80, 100], to: [80, 260], flip: true },
+    { type: "spring", from: [80, 180], to: [380, 180] },
+    { type: "rect", at: [380, 150], w: 70, h: 60, fill: "lightyellow" },
+    { type: "wave", from: [80, 400], to: [720, 400], amp: 50, cycles: 3, color: "blue" },
+  ],
+  "ground 地面／斜面": [
+    { type: "ground", from: [60, 460], to: [740, 460] },
+    { type: "rect", at: [300, 380], w: 120, h: 80, fill: "lightyellow" },
+    { type: "arrow", from: [420, 420], to: [560, 420], color: "red" },
+    T("拉力 F", [570, 420], { color: "red" }),
+  ],
+  "lens 凸透鏡／凹透鏡": [
+    { type: "lens", at: [260, 280], h: 220, kind: "convex", f: 100 },
+    { type: "lens", at: [620, 280], h: 220, kind: "concave", axis: false },
+  ],
+  "mirror 平面鏡／凹面鏡／凸面鏡": [
+    { type: "mirror", from: [150, 100], to: [150, 460] },
+    { type: "mirror", at: [430, 280], h: 260, kind: "concave", face: "left", f: 120 },
+    { type: "mirror", at: [650, 280], h: 220, kind: "convex", face: "left" },
+    T("凹", [430, 500], { align: "middle" }), T("凸", [650, 500], { align: "middle" }),
+  ],
+  "電路元件": [
+    { type: "battery", from: [80, 130], to: [260, 130], text: "電池 3 V" },
+    { type: "resistor", from: [320, 130], to: [500, 130], text: "電阻 R" },
+    { type: "bulb", from: [560, 130], to: [740, 130], text: "燈泡" },
+    { type: "switch", from: [80, 330], to: [260, 330], text: "開關（打開）" },
+    { type: "switch", from: [320, 330], to: [500, 330], closed: true, text: "開關（接通）" },
+    { type: "meter", from: [560, 330], to: [740, 330], kind: "A", text: "安培計" },
+    { type: "meter", from: [650, 400], to: [650, 520], kind: "V", text: "伏特計" },
+    { type: "wire", points: [[80, 460], [300, 460], [300, 520], [500, 520]], color: "blue" },
+  ],
+  "cell 動物細胞": [{ type: "cell", at: [280, 280], r: 150, kind: "animal", labels: true }],
+  "cell 植物細胞": [{ type: "cell", at: [280, 280], r: 160, kind: "plant", labels: true }],
+  "beaker 燒杯": [
+    { type: "beaker", at: [220, 300], level: 0.3, text: "清水" },
+    { type: "beaker", at: [420, 300], level: 0.7, liquid: "pink", text: "酚酞＋鹼" },
+    { type: "beaker", at: [620, 300], w: 140, h: 180, level: 0.5, liquid: "lightgreen", text: "大燒杯" },
+  ],
+  "id＋move（直線）＋erase＋pause": [
+    { type: "rect", at: [80, 240], w: 80, h: 60, fill: "lightyellow", id: "box" },
+    T("箱子", [120, 270], { align: "middle", id: "box" }),
+    { type: "ground", from: [60, 300], to: [740, 300] },
+    { type: "pause", ms: 500 },
+    { type: "move", id: "box", to: [560, 240], ms: 1500 },
+    { type: "circle", at: [400, 420], r: 30, color: "red", id: "gone" },
+    { type: "pause", ms: 600 },
+    { type: "erase", id: "gone" },
+  ],
+};
+
+// 二、綜合範例
+const COMBO = {
+  "斜面力圖（θ≈26.6°，W=100 → N=W cosθ）": [
+    { type: "clear" },
+    { type: "ground", from: [60, 460], to: [740, 460] },
+    { type: "polygon", points: [[120, 460], [620, 460], [620, 210]], color: "darkgray", fill: "lightgray" },
+    { type: "polygon", points: [[334, 353], [406, 317], [383, 272], [312, 308]], fill: "lightyellow" },
+    { type: "arrow", from: [359, 313], to: [359, 413], color: "red" },
+    { type: "arrow", from: [359, 313], to: [319, 233], color: "blue" },
+    { type: "arrow", from: [359, 313], to: [399, 293], color: "green" },
+    { type: "label", at: [359, 400], to: [430, 430], text: "重力 W", color: "red" },
+    { type: "text", at: [305, 215], text: "正向力 N", size: 20, color: "blue", align: "end" },
+    { type: "text", at: [410, 270], text: "摩擦力 f", size: 20, color: "green" },
+    { type: "angle", at: [120, 460], a: [620, 460], b: [620, 210], r: 70, text: "θ" },
+  ],
+  "v-t 圖（先等加速再等速）": [
+    { type: "clear" },
+    { type: "axes", at: [120, 470], w: 520, h: 360, x: [0, 10], y: [0, 20], xLabel: "時間 t (s)", yLabel: "速度 v (m/s)", id: "vt" },
+    { type: "polygon", points: [[120, 470], [120, 398], [432, 182], [432, 470]], color: "blue", fill: "lightblue", width: 1 },
+    { type: "plot", axes: "vt", points: [[0, 4], [6, 16], [10, 16]], dots: true, color: "blue" },
+    { type: "text", at: [276, 430], text: "面積 = 位移", size: 20, color: "blue", align: "middle" },
+    { type: "label", at: [276, 290], to: [300, 160], text: "斜率 = 加速度 2 m/s²", color: "red" },
+  ],
+  "串聯電路（電流處處相等）": [
+    { type: "clear" },
+    { type: "battery", from: [150, 330], to: [150, 220], text: "3 V" },
+    { type: "wire", points: [[150, 220], [150, 140], [260, 140]] },
+    { type: "bulb", from: [260, 140], to: [400, 140], text: "燈泡 1" },
+    { type: "resistor", from: [400, 140], to: [560, 140], text: "電阻" },
+    { type: "wire", points: [[560, 140], [650, 140], [650, 220]] },
+    { type: "switch", from: [650, 220], to: [650, 330], closed: true, text: "開關" },
+    { type: "wire", points: [[650, 330], [650, 420], [450, 420]] },
+    { type: "meter", from: [450, 420], to: [330, 420], kind: "A" },
+    { type: "wire", points: [[330, 420], [150, 420], [150, 330]] },
+    { type: "arrow", from: [190, 110], to: [240, 110], color: "red", width: 2.5 },
+    { type: "text", at: [215, 85], text: "電流 I", size: 18, color: "red", align: "middle" },
+  ],
+  "凸透鏡成像（物體在 2F 外 → 倒立縮小實像）": [
+    { type: "clear" },
+    { type: "lens", at: [400, 280], h: 240, kind: "convex", f: 100 },
+    { type: "arrow", from: [150, 280], to: [150, 220], color: "black", width: 4 },
+    { type: "text", at: [150, 200], text: "物體", size: 18, align: "middle" },
+    { type: "line", from: [150, 220], to: [400, 220], color: "red", width: 2 },
+    { type: "arrow", from: [400, 220], to: [566.7, 320], color: "red", width: 2 },
+    { type: "arrow", from: [150, 220], to: [566.7, 320], color: "blue", width: 2 },
+    { type: "line", from: [150, 220], to: [400, 320], color: "green", width: 2 },
+    { type: "arrow", from: [400, 320], to: [566.7, 320], color: "green", width: 2 },
+    { type: "arrow", from: [566.7, 280], to: [566.7, 320], color: "purple", width: 4 },
+    { type: "text", at: [600, 350], text: "倒立縮小實像", size: 18, color: "purple" },
+  ],
+  "月相俯視圖（月球繞地球，亮面一直朝太陽）": [
+    { type: "clear" },
+    { type: "circle", at: [70, 280], r: 42, color: "orange", fill: "yellow" },
+    { type: "text", at: [70, 345], text: "太陽", size: 20, color: "orange", align: "middle" },
+    { type: "arrow", from: [130, 200], to: [210, 200], color: "orange" },
+    { type: "arrow", from: [130, 360], to: [210, 360], color: "orange" },
+    { type: "circle", at: [440, 280], r: 26, color: "blue", fill: "lightblue" },
+    { type: "circle", at: [440, 280], r: 150, color: "gray", width: 2, dash: true },
+    { type: "arrowArc", at: [440, 280], r: 185, from: 15, to: 60, color: "purple" },
+    { type: "circle", at: [290, 280], r: 18, color: "darkgray", fill: "darkgray", id: "moon" },
+    { type: "path", d: "M290,262 A18,18 0 0 0 290,298 Z", color: "orange", fill: "yellow", id: "moon" },
+    { type: "pause", ms: 400 },
+    { type: "move", id: "moon", around: [440, 280], deg: 90 },
+    { type: "pause", ms: 400 },
+    { type: "move", id: "moon", around: [440, 280], deg: 90 },
+    { type: "pause", ms: 400 },
+    { type: "move", id: "moon", around: [440, 280], deg: 90 },
+  ],
+};
+
+// ───── 建立卡片 ─────
+const boards = [];
+function addCard(parentId, title, items) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<h3><span></span><button>重播</button></h3>`;
+  card.querySelector("span").textContent = title;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 800 560");
+  svg.setAttribute("class", "board");
+  card.appendChild(svg);
+  const det = document.createElement("details");
+  det.innerHTML = "<summary>看指令 JSON</summary><pre></pre>";
+  det.querySelector("pre").textContent = JSON.stringify(items, null, 1);
+  card.appendChild(det);
+  document.getElementById(parentId).appendChild(card);
+  const wb = new Whiteboard(svg);
+  const b = { wb, items, title };
+  card.querySelector("button").onclick = () => play(b);
+  boards.push(b);
+}
+let speed = 1;
+async function play(b) {
+  b.wb.clear();
+  b.wb.skip = false;
+  b.wb.speed = speed;
+  await b.wb.draw(b.items);
+}
+async function playAll() {
+  const t0 = Date.now();
+  await Promise.all(boards.map(play));
+  document.getElementById("status").textContent = `${boards.length} 張白板畫完（${((Date.now() - t0) / 1000).toFixed(1)} 秒）`;
+}
+
+Object.entries(SINGLE).forEach(([t, it]) => addCard("single", t, it));
+Object.entries(COMBO).forEach(([t, it]) => addCard("combo", t, it));
+
+// 三、讀 PromptBoard.gs，把裡面每一段範例 [ ... ] 畫出來（確認教 AI 的範例畫得對）
+fetch("../apps-script/PromptBoard.gs").then(r => r.text()).then(src => {
+  const rules = new Function(src + "\nreturn boardRules();")();
+  const lines = rules.split("\n");
+  lines.forEach((ln, i) => {
+    const k = ln.indexOf("[{");
+    if (k < 0) return;
+    let title = ln.slice(0, k).replace(/[：:]\s*$/, "").trim() || (lines[i - 1] || "").replace(/[：:]\s*$/, "");
+    try { addCard("rules", title, JSON.parse(ln.slice(k))); }
+    catch (e) { console.error("PromptBoard 範例 JSON 壞掉：", title, e); }
+  });
+}).catch(e => console.warn("讀不到 PromptBoard.gs（要用 http 伺服器開這頁）", e))
+  .finally(playAll);
+
+document.getElementById("replayAll").onclick = playAll;
+document.getElementById("speedBtn").onclick = e => { speed = speed === 1 ? 2 : 1; e.target.textContent = `速度 ${speed}×`; };
+document.getElementById("instantBtn").onclick = () => boards.forEach(b => (b.wb.skip = true));
+</script>
+</body>
+</html>

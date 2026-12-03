@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf8f2">
+<title>李小瑋 AI 助教</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app/style.css?v=20261203a">
+</head>
+<body>
+
+<!-- ============ 最上面的標題列 ============ -->
+<header class="topbar">
+  <button class="brand" id="homeBtn" type="button" title="回課程地圖">
+    <img src="assets/logo.svg" alt="" width="34" height="34">
+    <span class="brand-name">李小瑋 <b>AI 助教</b></span>
+  </button>
+  <div class="topbar-tools">
+    <span id="userBadge" class="user-badge" hidden></span>
+    <button id="loginBtn" class="btn btn-ghost" type="button">🔑 登入</button>
+    <button id="confBtn" class="btn btn-ghost" type="button" title="連到 AI 的設定" hidden>⚙️ 連線</button>
+    <button id="projBtn" class="btn btn-ghost" type="button" title="大螢幕投影時用，字會放大" aria-pressed="false">📽 <span class="hide-sm">投影模式</span></button>
+  </div>
+</header>
+
+<div id="sysWarn" class="sys-warn" hidden></div>
+
+<!-- ============ 畫面一：課程地圖（首頁） ============ -->
+<main id="homeView" class="view home">
+  <section class="hero">
+    <div class="hero-text">
+      <h1 id="hello">嗨！今天想學什麼？</h1>
+      <p class="hero-sub">選一節課，我會一邊講、一邊在白板上畫給你看。</p>
+    </div>
+    <div class="hero-actions">
+      <button id="resumeCard" class="quick-card resume" type="button" hidden>
+        <span class="qc-icon">▶</span>
+        <span class="qc-text"><small>繼續上次</small><b id="resumeTitle"></b></span>
+      </button>
+      <button id="askCard" class="quick-card ask" type="button">
+        <span class="qc-icon">✏️</span>
+        <span class="qc-text"><small>不在課表上？</small><b>直接問問題</b></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 年級分頁（左右可捲動：有捲軸＋◀▶） -->
+  <div class="hscroll" id="gradeScroll">
+    <button class="hs-btn hs-left" type="button" aria-label="往左捲">◀</button>
+    <div class="hs-track" id="gradeTabs" role="tablist"></div>
+    <button class="hs-btn hs-right" type="button" aria-label="往右捲">▶</button>
+  </div>
+
+  <div id="chapterGrid" class="chapter-grid"></div>
+
+  <p class="home-foot">內容是老師用自己的話整理的重點，上課請搭配課本。</p>
+</main>
+
+<!-- ============ 畫面二：上課 ============ -->
+<main id="lessonView" class="view lesson" hidden>
+  <div class="lesson-bar">
+    <button id="backBtn" class="btn btn-back" type="button">◀ <span class="hide-sm">課程地圖</span></button>
+    <div class="lesson-title">
+      <small id="lessonChapter"></small>
+      <b id="lessonTitle">李小瑋 AI 助教</b>
+    </div>
+    <div class="lesson-switches">
+      <div class="seg" id="modeSeg" role="tablist" aria-label="模式">
+        <button type="button" data-mode="learn">📖 學主題</button>
+        <button type="button" data-mode="review">📝 考前複習</button>
+        <button type="button" data-mode="ask">✏️ 問問題</button>
+      </div>
+      <div class="seg seg-small" id="styleSeg" aria-label="口氣">
+        <button type="button" data-style="teacher" title="李小瑋老師的語氣">🧑‍🏫 李小瑋語氣</button>
+        <button type="button" data-style="gossip" title="用說八卦的方式講">🗣️ 八卦模式</button>
+      </div>
+      <button id="voiceBtn" class="btn btn-toggle" type="button" aria-pressed="true" title="語音開關">🔊 <span>語音</span></button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="board-col">
+      <div class="notice" id="aiNotice" hidden>⚠️ 這題老師還沒提供教材，請對照課本。</div>
+      <div class="board" id="boardBox">
+        <svg id="board" viewBox="0 0 800 560" preserveAspectRatio="xMidYMid meet" aria-label="白板"></svg>
+        <!-- iPhone 語音被擋住時出現 -->
+        <button class="voice-unlock" id="voiceUnlock" type="button" hidden>🔊 點一下開啟聲音</button>
+        <!-- 白板上的空白提示 -->
+        <div class="board-empty" id="boardEmpty" hidden>
+          <div class="be-pen">✏️</div>
+          <p>在右邊打字問我問題，<br>我會一步一步畫給你看！</p>
+        </div>
+        <!-- 等 AI 的載入動畫 -->
+        <div class="loading" id="loading" hidden>
+          <svg class="loading-doodle" viewBox="0 0 220 120" aria-hidden="true">
+            <path class="ld-line l1" d="M20,70 C50,20 80,110 110,60 S170,20 200,65"/>
+            <circle class="ld-line l2" cx="60" cy="88" r="16"/>
+            <path class="ld-line l3" d="M140,95 L190,95 M182,88 L192,95 L182,102"/>
+          </svg>
+          <p class="loading-title" id="loadingTitle">小瑋老師正在備課……</p>
+          <p class="loading-tip" id="loadingTip"></p>
+          <div class="loading-bar"><span></span></div>
+          <p class="loading-sec"><span id="loadingSec">0</span> 秒（通常 10～30 秒）</p>
+        </div>
+      </div>
+      <!-- 手機版：白板下面顯示這一步在講什麼（對話區在很下面，不用一直捲） -->
+      <div class="caption" id="caption" hidden>
+        <p id="captionText"></p>
+        <button id="captionGo" class="btn btn-primary" type="button" hidden>↓ 到下面作答</button>
+      </div>
+      <div class="controls">
+        <button id="prevBtn" class="btn" type="button">◀ 上一步</button>
+        <button id="replayBtn" class="btn" type="button">↺ 重講</button>
+        <button id="nextBtn" class="btn btn-primary" type="button">下一步 ▶</button>
+        <button id="skipBtn" class="btn" type="button" title="直接畫完">⏩ 跳過動畫</button>
+        <button id="speedBtn" class="btn" type="button" title="動畫速度">🐢 1×</button>
+        <span class="progress" id="progress"></span>
+      </div>
+      <div class="controls controls-2">
+        <button id="stuckBtn" class="btn btn-warm" type="button">🙋 我還是不會</button>
+        <button id="weirdBtn" class="btn btn-quiet" type="button">⚠️ 這裡怪怪的</button>
+        <button id="nextSecBtn" class="btn btn-next" type="button" hidden>下一節 ⏭</button>
+      </div>
+    </div>
+
+    <aside class="chat">
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <div class="input">
+        <button class="btn-icon" type="button" disabled title="拍照問問題（之後才開放）">📷</button>
+        <textarea id="askBox" rows="1" placeholder="打字問自然或數學的問題"></textarea>
+        <button id="sendBtn" class="btn-icon btn-send" type="button" title="送出">➤</button>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- ============ 登入視窗 ============ -->
+<dialog id="loginDlg" class="dlg">
+  <form method="dialog" id="loginForm">
+    <h3>🔑 登入李小瑋 AI 助教</h3>
+    <div class="row2">
+      <label>班級<input id="loginCls" inputmode="numeric" autocomplete="off" placeholder="例如 901"></label>
+      <label>座號<input id="loginSeat" inputmode="numeric" autocomplete="off" placeholder="例如 12"></label>
+    </div>
+    <label>通行碼<input id="loginPass" type="password" inputmode="numeric" autocomplete="off"></label>
+    <p class="dlg-hint">通行碼忘記了請問老師。老師請在班級填「老師」。</p>
+    <p id="loginMsg" class="dlg-msg"></p>
+    <div class="dlg-btns">
+      <button id="loginSkip" class="btn" type="button">先看範例課</button>
+      <button id="loginGo" class="btn btn-primary" type="submit">登入</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ 連線設定視窗（config.js 沒填網址時才會用到） ============ -->
+<dialog id="confDlg" class="dlg">
+  <h3>⚙️ 連線設定</h3>
+  <p class="dlg-hint">把 Apps Script 部署後的「網頁應用程式網址」貼進來（只存在這台裝置上）。填 <code>mock</code> 是測試模式。</p>
+  <label>網址<input id="confUrl" placeholder="https://script.google.com/macros/s/……/exec"></label>
+  <p id="confMsg" class="dlg-msg"></p>
+  <div class="dlg-btns">
+    <button id="confClose" class="btn" type="button">關閉</button>
+    <button id="confSave" class="btn btn-primary" type="button">儲存</button>
+  </div>
+</dialog>
+
+<!-- ============ 這裡怪怪的 ============ -->
+<dialog id="weirdDlg" class="dlg">
+  <h3>⚠️ 這裡怪怪的</h3>
+  <p class="dlg-hint">哪裡怪？（例如：圖畫錯、講錯、看不懂）可以不寫，直接送出。</p>
+  <textarea id="weirdNote" rows="3" placeholder="例如：月亮畫在太陽旁邊了"></textarea>
+  <div class="dlg-btns">
+    <button id="weirdCancel" class="btn" type="button">取消</button>
+    <button id="weirdSend" class="btn btn-primary" type="button">送給老師</button>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<!-- 載入順序照規格：設定 → 課程目錄 → 手寫課程 → 白板 → 語音 → 流程 → 播放器 → 介面 -->
+<script src="config.js?v=20261203a"></script>
+<script src="content/curriculum.js?v=20261203a"></script>
+<script src="lessons/moon-phase.js?v=20261203a"></script>
+<script src="whiteboard.js?v=20261203a"></script>
+<script src="app/voice.js?v=20261203a"></script>
+<script src="app/flow.js?v=20261203a"></script>
+<script src="app/player.js?v=20261203a"></script>
+<script src="app/ui.js?v=20261203a"></script>
+</body>
+</html>
