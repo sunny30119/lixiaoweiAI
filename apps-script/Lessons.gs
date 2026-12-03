@@ -159,7 +159,7 @@ function putCachedLesson(key, sectionId, mode, style, lesson, byWho) {
 }
 
 // ---------- 預先產生某一章（試算表選單） ----------
-// 老師先把整章「學主題（老師口氣）」做好存進快取：學生點了馬上有，也不扣學生次數。
+// 老師先把整章（可選 4 種版本）做好存進快取：學生點了馬上有，也不扣學生次數。
 // Apps Script 一次最多跑 6 分鐘，所以每次只做幾節；沒做完就再按一次，做過的會自動跳過。
 function pregenChapter() {
   const ui = SpreadsheetApp.getUi();
@@ -193,48 +193,97 @@ function pregenChapter() {
   const pick = chapters.filter(function (x) { return String(x.chapter.id).toLowerCase() === id; })[0];
   if (!pick) { notify('找不到「' + id + '」這一章，請檢查代號有沒有打錯。'); return; }
 
-  notify(pregenSections(pick.grade, pick.chapter, 'learn', 'teacher', 270 * 1000));
+  const v = ui.prompt('要做哪些版本？',
+    '輸入數字（可以一次輸入好幾個，例如 12）：\n\n' +
+    '1　學主題・老師口氣（最常用）\n2　學主題・八卦口氣\n3　考前複習・老師口氣\n4　考前複習・八卦口氣\n5　全部 4 個版本\n\n' +
+    '直接按「確定」＝只做 1。\n目前「做課模型」：' + modelsFor('build')[0],
+    ui.ButtonSet.OK_CANCEL);
+  if (v.getSelectedButton() !== ui.Button.OK) return;
+  const combos = pickVersions(v.getResponseText());
+  if (!combos.length) { notify('看不懂「' + v.getResponseText() + '」，請輸入 1～5 的數字。'); return; }
+
+  notify(pregenSections(pick.grade, pick.chapter, combos, null, 270 * 1000));
 }
 
-// 依序做一章的每一節；超過 budgetMs 就先停（留時間存檔）。回傳給老師看的報告文字
-function pregenSections(grade, chapter, mode, style, budgetMs) {
+// 4 種版本
+const LESSON_VERSIONS = [
+  { mode: 'learn', style: 'teacher', name: '學主題・老師' },
+  { mode: 'learn', style: 'gossip', name: '學主題・八卦' },
+  { mode: 'review', style: 'teacher', name: '考前複習・老師' },
+  { mode: 'review', style: 'gossip', name: '考前複習・八卦' },
+];
+
+// 「13」→ [版本1, 版本3]；「5」→ 全部；空白 → 只有版本1
+function pickVersions(text) {
+  const t = String(text || '').replace(/\s/g, '');
+  if (!t) return [LESSON_VERSIONS[0]];
+  if (/[^1-5，,、]/.test(t)) return [];
+  if (t.indexOf('5') >= 0) return LESSON_VERSIONS.slice();
+  return LESSON_VERSIONS.filter(function (x, i) { return t.indexOf(String(i + 1)) >= 0; });
+}
+
+function versionName(mode, style) {
+  const v = LESSON_VERSIONS.filter(function (x) { return x.mode === mode && x.style === style; })[0];
+  return v ? v.name : mode + '・' + style;
+}
+
+// 依序做一章的每一節（每一節依序做選的版本）；超過 budgetMs 就先停（留時間存檔）。回傳給老師看的報告文字
+// modeOrCombos：'learn'／'review'（搭配 style），或版本陣列 [{mode, style}]
+function pregenSections(grade, chapter, modeOrCombos, style, budgetMs) {
+  const combos = Array.isArray(modeOrCombos) ? modeOrCombos : [{ mode: modeOrCombos, style: style }];
+  const multi = combos.length > 1;
   const t0 = Date.now();
   const done = [], skipped = [], failed = [];
   const sections = chapter.sections || [];
-  let stoppedAt = -1;
-  for (let i = 0; i < sections.length; i++) {
-    const s = sections[i];
-    const key = cacheKey(s.id, mode, style);
-    if (getCachedLesson(key, false)) { skipped.push(s.no || s.id); continue; }
-    if (Date.now() - t0 > budgetMs - 90 * 1000) { stoppedAt = i; break; }   // 剩不到 90 秒：不再開新的一節
+  const tasks = [];
+  sections.forEach(function (s) { combos.forEach(function (c) { tasks.push({ s: s, mode: c.mode, style: c.style }); }); });
+  let left = 0;
+  let model = '';
+  for (let i = 0; i < tasks.length; i++) {
+    const s = tasks[i].s, mode = tasks[i].mode, st = tasks[i].style;
+    const label = (s.no || s.id) + (multi ? ' ' + versionName(mode, st) : '');
+    const key = cacheKey(s.id, mode, st);
+    if (getCachedLesson(key, false)) { skipped.push(label); continue; }
+    if (Date.now() - t0 > budgetMs - 90 * 1000) { left = countLeft(tasks, i); break; }   // 剩不到 90 秒：不再開新的
     const outline = cleanOutline(Object.assign({}, s, {
       chapterTitle: chapter.title, chapterNo: chapter.no, subject: chapter.subject, gradeName: grade.name }));
     const t1 = Date.now();
-    const req = { action: 'lesson', sectionId: s.id, mode: mode, question: '預先產生 ' + s.id };
+    const req = { action: 'lesson', sectionId: s.id, mode: mode, question: '預先產生 ' + s.id + ' ' + versionName(mode, st) };
     try {
-      const result = askGemini(buildLessonText(outline, mode), style, mode);
+      const result = askGemini(buildLessonText(outline, mode), st, mode, 'build');
       result.lesson.source = 'teacher';
       result.lesson.sectionId = s.id;
       result.lesson.mode = mode;
-      result.lesson.style = style;
-      putCachedLesson(key, s.id, mode, style, result.lesson, '預先產生');
+      result.lesson.style = st;
+      putCachedLesson(key, s.id, mode, st, result.lesson, '預先產生（' + result.model + '）');
       writeLog(req, { cls: '老師', seat: 0 }, result.model, result.usage, (Date.now() - t1) / 1000, '成功');
-      done.push(s.no || s.id);
+      done.push(label);
+      model = result.model;
     } catch (err) {
       const msg = String(err.message || err);
       writeLog(req, { cls: '老師', seat: 0 }, '', null, (Date.now() - t1) / 1000, msg);
-      failed.push((s.no || s.id) + '：' + msg);
-      if (/429/.test(msg)) { stoppedAt = i + 1; break; }   // 免費額度用完：先停，晚一點再按
+      failed.push(label + '：' + msg);
+      if (/429/.test(msg)) { left = countLeft(tasks, i + 1); break; }   // 免費額度用完：先停，晚一點再按
     }
   }
-  const left = stoppedAt >= 0 ? sections.length - stoppedAt : 0;
   return '「' + chapter.title + '」預先產生結果：\n\n' +
     '✅ 這次做好：' + (done.length ? done.join('、') : '（無）') + '\n' +
+    (model ? '🤖 用的模型：' + model + '\n' : '') +
     '⏭️ 之前就有：' + (skipped.length ? skipped.join('、') : '（無）') + '\n' +
     (failed.length ? '❌ 失敗：\n' + failed.join('\n') + '\n' : '') +
-    (left || failed.length ? '\n還沒做完／有失敗的，請再按一次選單「預先產生某章課程」，做過的會自動跳過。'
-      : '\n整章都做好了！學生點這一章的「學主題」會直接拿到，不扣次數。') +
+    (left ? '⏳ 還沒做：' + left + ' 堂\n' : '') +
+    (left || failed.length ? '\n還沒做完／有失敗的，請再按一次選單「預先產生某章課程」（選一樣的版本），做過的會自動跳過。'
+      : '\n整章都做好了！學生點這些版本會直接拿到，不扣次數。') +
     '\n\n做好的課在「課程快取」分頁；覺得哪一堂不好，在「停用」欄填字，下次會重做。';
+}
+
+// 從第 i 個工作開始，還有幾堂沒做（不含已經做好的）
+function countLeft(tasks, i) {
+  let n = 0;
+  for (let k = i; k < tasks.length; k++) {
+    if (!getCachedLesson(cacheKey(tasks[k].s.id, tasks[k].mode, tasks[k].style), false)) n++;
+  }
+  return n;
 }
 
 // 中間人自己讀的「某一節教材」。網頁還沒上 GitHub（讀不到課綱）時回傳 null，改用網頁送來的。

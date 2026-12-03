@@ -53,6 +53,7 @@ function onOpen() {
     .addSeparator()
     .addItem('產生學生通行碼', 'makePasscodes')
     .addItem('預先產生某章課程', 'pregenChapter')
+    .addItem('更新模型清單', 'refreshModelList')
     .addItem('查看目前設定狀態', 'showStatus')
     .addToUi();
 }
@@ -86,7 +87,74 @@ function showStatus() {
     '老師通行碼：' + (props.getProperty('DEV_PASSCODE') ? '✅ 已設定' : '❌ 還沒設定（選單 ②）') + '\n' +
     '分頁：⚙️ 設定 ' + has('⚙️ 設定') + '　班級 ' + has('班級') + '　學生通行碼 ' + has('學生通行碼') + '　使用紀錄 ' + has('使用紀錄') + '\n' +
     '　　　課程快取 ' + has('課程快取') + '　測驗成績 ' + has('測驗成績') + '　怪怪的回報 ' + has('怪怪的回報') + '\n' +
-    '模型：' + (props.getProperty('MODELS') || DEFAULT_MODELS));
+    '做課模型：' + modelsFor('build').join(' → ') + '\n' +
+    '即時模型：' + modelsFor('live').join(' → ') + '\n（箭頭後面的是前一個用不了時的備用）');
+}
+
+// ---------- 模型選擇：在「⚙️ 設定」分頁用下拉選單選 ----------
+const MODEL_ROWS = [
+  ['做課模型', 'gemini-3.5-flash', '預先產生課程、老師帳號點開新課時用。想要品質高可以選比較厲害的（例如名字有 pro 的），慢一點、貴一點'],
+  ['即時模型', 'gemini-3.5-flash', '學生問問題、按「我還是不會」、學生點開還沒做好的課時用。建議選快又便宜的 flash'],
+];
+const MODEL_LIST_SHEET = '模型清單';
+
+// 補上模型的兩列＋下拉選單（重複執行不會蓋掉你選好的）
+function ensureModelSettings(ss) {
+  const sh = ss.getSheetByName('⚙️ 設定');
+  if (!sh) return;
+  let list = ss.getSheetByName(MODEL_LIST_SHEET);
+  if (!list) {
+    list = ss.insertSheet(MODEL_LIST_SHEET);
+    list.getRange(1, 1, 1, 2).setValues([['可以選的模型', '說明']]).setFontWeight('bold').setBackground('#dbe7ff');
+    list.getRange(2, 1, 2, 1).setValues([['gemini-3.5-flash'], ['gemini-3.5-flash-lite']]);
+    list.getRange('B2').setValue('👉 按選單「更新模型清單」，會列出你的金鑰真的能用的所有模型');
+    list.setColumnWidth(1, 260);
+  }
+  const names = sh.getDataRange().getValues().map(function (r) { return String(r[0]).trim(); });
+  MODEL_ROWS.forEach(function (row) {
+    let r = names.indexOf(row[0]) + 1;
+    if (!r) {
+      sh.appendRow(row);
+      r = sh.getLastRow();
+      names.push(row[0]);
+    }
+    try {
+      const rule = SpreadsheetApp.newDataValidation()
+        .requireValueInRange(list.getRange('A2:A200'), true)
+        .setAllowInvalid(true)
+        .setHelpText('點右邊的小箭頭選模型；沒看到想要的，按選單「更新模型清單」')
+        .build();
+      sh.getRange(r, 2).setDataValidation(rule);
+    } catch (e) {}
+  });
+}
+
+// 選單「更新模型清單」：問 Google 你的金鑰能用哪些模型，寫進「模型清單」分頁
+function refreshModelList() {
+  const ss = logBook();
+  if (!ss) { notify('請先按選單「① 初始設定」。'); return; }
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) { notify('請先按選單「② 設定金鑰」。'); return; }
+  const names = fetchModelNames(key);
+  if (!names.length) { notify('讀不到模型清單，請確認金鑰是對的。'); return; }
+  ensureModelSettings(ss);
+  const list = ss.getSheetByName(MODEL_LIST_SHEET);
+  list.getRange('A2:A').clearContent();
+  list.getRange(2, 1, names.length, 1).setValues(names.map(function (n) { return [n]; }));
+  notify('模型清單更新好了，共 ' + names.length + ' 個。\n\n回「⚙️ 設定」分頁，點「做課模型」或「即時模型」右邊的小箭頭就能選。\n\n提醒：名字有 pro 的比較厲害，但比較慢、比較貴，免費版可能不能用。選好之後可以按「③ 測試 AI」試試看。');
+}
+
+// 列出能產生文字的模型名字（gemini 開頭的排前面）
+function fetchModelNames(key) {
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+    { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return [];
+  const data = JSON.parse(res.getContentText());
+  return (data.models || [])
+    .filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
+    .map(function (m) { return String(m.name).replace(/^models\//, ''); })
+    .filter(function (n) { return /^gemini/.test(n); })
+    .sort();
 }
 
 // 讀「⚙️ 設定」分頁：回傳 { 項目: 值 }
@@ -268,6 +336,9 @@ function setupLog() {
     sh.getRange('A1:C1').setFontWeight('bold').setBackground('#dbe7ff');
     sh.setColumnWidth(1, 140); sh.setColumnWidth(3, 420);
   }
+
+  // 模型選擇（下拉選單）：舊的設定分頁也會補上這兩列
+  ensureModelSettings(ss);
 
   // 班級
   if (!ss.getSheetByName('班級')) {

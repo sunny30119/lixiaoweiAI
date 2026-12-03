@@ -7,8 +7,8 @@
  * 需要在「專案設定 → 指令碼屬性」設定（就是程式專用的保險箱）：
  *   GEMINI_API_KEY   你的 Gemini 金鑰（必填）
  *   DEV_PASSCODE     老師帳號的通行碼（登入時班級填「老師」）（必填）
- *   MODELS           要用的模型，逗號分開，前面的先試（選填）
- *                    預設：gemini-3.5-flash,gemini-3.5-flash-lite
+ *   MODELS           備用模型，逗號分開（選填）。平常在試算表「⚙️ 設定」選「做課模型」「即時模型」就好，
+ *                    選的那個用不了時才依序改用這裡的。預設：gemini-3.5-flash,gemini-3.5-flash-lite
  *   LOG_SHEET_ID     （只有程式「沒有」綁在試算表上時才需要，setupLog 會自動填）
  *
  * 建議做法：從試算表「擴充功能 → Apps Script」開，程式就綁在那份試算表上，
@@ -92,7 +92,9 @@ function askForStudent(req, who, userText, style, mode) {
   }
   const t0 = Date.now();
   try {
-    const result = askGemini(userText, style, mode);
+    // 老師帳號點開新課 → 用「做課模型」；其他（學生、問問題）→ 用「即時模型」
+    const kind = who.isTeacher && (mode === 'learn' || mode === 'review') ? 'build' : 'live';
+    const result = askGemini(userText, style, mode, kind);
     addCount(who);
     writeLog(req, who, result.model, result.usage, (Date.now() - t0) / 1000, '成功');
     result.lesson.style = style;
@@ -126,11 +128,12 @@ function buildUserText(req) {
 
 // ===== 呼叫 Gemini（失敗會自動重試、換下一個模型）=====
 // style：teacher/gossip　mode：learn/review/ask/stuck（決定系統提示詞）
-function askGemini(userText, style, mode) {
+// kind：'build' 做課（用「做課模型」）／'live' 學生當場用（用「即時模型」）
+function askGemini(userText, style, mode, kind) {
   const props = PropertiesService.getScriptProperties();
   const key = props.getProperty('GEMINI_API_KEY');
   if (!key) throw new Error('老師還沒設定 GEMINI_API_KEY');
-  const models = (props.getProperty('MODELS') || DEFAULT_MODELS).split(',').map(function (s) { return s.trim(); });
+  const models = modelsFor(kind);
 
   const body = {
     systemInstruction: { parts: [{ text: getSystemPrompt(cleanStyle(style), mode || 'ask') }] },
@@ -171,6 +174,23 @@ function askGemini(userText, style, mode) {
     }
   }
   throw new Error('AI 暫時沒有回應（' + lastErr + '），請稍後再試');
+}
+
+// 要用哪些模型（依序試）：試算表「⚙️ 設定」選的那個排第一，後面接備用的
+function modelsFor(kind) {
+  const props = PropertiesService.getScriptProperties();
+  const backup = (props.getProperty('MODELS') || DEFAULT_MODELS).split(',');
+  let chosen = '';
+  try {
+    const ss = logBook();
+    if (ss) chosen = readSettings(ss)[kind === 'build' ? '做課模型' : '即時模型'] || '';
+  } catch (e) {}
+  const out = [];
+  [chosen].concat(backup).forEach(function (m) {
+    m = String(m || '').trim().replace(/^models\//, '');
+    if (/^[A-Za-z0-9._-]{1,80}$/.test(m) && out.indexOf(m) < 0) out.push(m);
+  });
+  return out;
 }
 
 function stripFence(t) {
@@ -257,22 +277,17 @@ function cleanLesson(obj, source) {
 function testAsk() {
   const req = { action: 'ask', question: '為什麼夏天比較熱？' };
   const t0 = Date.now();
-  const result = askGemini(buildUserText(req), 'teacher', 'ask');
+  const result = askGemini(buildUserText(req), 'teacher', 'ask', 'live');
   writeLog(req, { cls: '老師', seat: 0 }, result.model, result.usage, (Date.now() - t0) / 1000, '成功');
   Logger.log(JSON.stringify(result.lesson, null, 2));
   const u = result.usage || {};
-  notify('③ 測試 AI 成功！\n\n模型：' + result.model + '\n課程標題：' + result.lesson.title +
+  notify('③ 測試 AI 成功！\n\n模型：' + result.model + '（即時模型）' + '\n課程標題：' + result.lesson.title +
     '\n共 ' + result.lesson.steps.length + ' 步\n第一步：' + result.lesson.steps[0].say +
     '\n\n用了 ' + (u.totalTokenCount || '?') + ' token，花了 ' + Math.round((Date.now() - t0) / 1000) + ' 秒。\n「使用紀錄」分頁多了一列。');
 }
 
-// 列出你的金鑰能用哪些模型
+// 列出你的金鑰能用哪些模型（試算表選單「更新模型清單」會直接寫進分頁）
 function listModels() {
   const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models',
-    { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
-  const data = JSON.parse(res.getContentText());
-  (data.models || []).forEach(function (m) {
-    if ((m.supportedGenerationMethods || []).indexOf('generateContent') >= 0) Logger.log(m.name);
-  });
+  fetchModelNames(key).forEach(function (n) { Logger.log(n); });
 }
