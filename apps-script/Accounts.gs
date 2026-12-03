@@ -54,6 +54,7 @@ function onOpen() {
     .addItem('產生學生通行碼', 'makePasscodes')
     .addItem('預先產生某章課程', 'pregenChapter')
     .addItem('更新模型清單', 'refreshModelList')
+    .addItem('測試做課模型', 'testBuildModel')
     .addItem('查看目前設定狀態', 'showStatus')
     .addToUi();
 }

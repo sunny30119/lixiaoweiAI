@@ -142,6 +142,7 @@ function askGemini(userText, style, mode, kind) {
   };
 
   let lastErr = '';
+  const tried = [];   // 用不了的模型和原因，例如「gemini-4-argon：429 額度用完」
   for (let m = 0; m < models.length; m++) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = UrlFetchApp.fetch(
@@ -166,14 +167,16 @@ function askGemini(userText, style, mode, kind) {
           Logger.log('格式壞掉的回答（前 1500 字）：\n' + String(text).slice(0, 1500));
           continue;
         }
-        return { lesson: cleanLesson(parsed, mode === 'learn' || mode === 'review' ? 'teacher' : 'ai'), model: models[m], usage: data.usageMetadata || null };
+        return { lesson: cleanLesson(parsed, mode === 'learn' || mode === 'review' ? 'teacher' : 'ai'), model: models[m], usage: data.usageMetadata || null, tried: tried };
       }
       lastErr = models[m] + ' 回應 ' + code;
-      if (code === 503 || code === 500) { Utilities.sleep(2000); continue; }  // 塞車：等一下再試
+      if ((code === 503 || code === 500) && attempt === 0) { Utilities.sleep(2000); continue; }  // 塞車：等一下再試
+      tried.push(models[m] + '：' + explainCode(code, res.getContentText()));
       break;  // 404（沒這個模型）、429（額度用完）等：直接換下一個模型
     }
+    if (tried.length < m + 1 && lastErr.indexOf(models[m]) === 0) tried.push(models[m] + '：' + lastErr.slice(models[m].length).trim());
   }
-  throw new Error('AI 暫時沒有回應（' + lastErr + '），請稍後再試');
+  throw new Error('AI 暫時沒有回應（' + lastErr + '），請稍後再試｜' + tried.join('｜'));
 }
 
 // 要用哪些模型（依序試）：試算表「⚙️ 設定」選的那個排第一，後面接備用的
@@ -191,6 +194,20 @@ function modelsFor(kind) {
     if (/^[A-Za-z0-9._-]{1,80}$/.test(m) && out.indexOf(m) < 0) out.push(m);
   });
   return out;
+}
+
+// 把 Google 回的錯誤代碼翻成白話（附 Google 原本的說明前 80 字）
+function explainCode(code, body) {
+  const why = {
+    400: '要求格式不被接受（可能這個模型不支援某個設定）',
+    401: '金鑰不對', 403: '沒有權限（可能要付費版才能用）',
+    404: '找不到這個模型（名字不對，或你的金鑰不能用）',
+    429: '額度用完（免費版可能沒有這個模型的額度，或今天的次數用完了）',
+    500: 'Google 那邊出錯', 503: 'Google 塞車',
+  }[code] || '其他錯誤';
+  let msg = '';
+  try { msg = (JSON.parse(body).error || {}).message || ''; } catch (e) {}
+  return code + ' ' + why + (msg ? '〔' + String(msg).slice(0, 80) + '〕' : '');
 }
 
 function stripFence(t) {
@@ -284,6 +301,31 @@ function testAsk() {
   notify('③ 測試 AI 成功！\n\n模型：' + result.model + '（即時模型）' + '\n課程標題：' + result.lesson.title +
     '\n共 ' + result.lesson.steps.length + ' 步\n第一步：' + result.lesson.steps[0].say +
     '\n\n用了 ' + (u.totalTokenCount || '?') + ' token，花了 ' + Math.round((Date.now() - t0) / 1000) + ' 秒。\n「使用紀錄」分頁多了一列。');
+}
+
+// 選單「測試做課模型」：只用「做課模型」問一題，用不了就直接說原因（不會偷偷換備用）
+function testBuildModel() {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) { notify('請先按選單「② 設定金鑰」。'); return; }
+  const model = modelsFor('build')[0];
+  const t0 = Date.now();
+  let res;
+  try {
+    res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, muteHttpExceptions: true,
+      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '用一句話說明月亮為什麼有圓缺。' }] }] }),
+    });
+  } catch (e) {
+    notify('「' + model + '」連不上：' + String(e.message || e)); return;
+  }
+  const code = res.getResponseCode();
+  const sec = Math.round((Date.now() - t0) / 1000);
+  if (code === 200) {
+    notify('✅ 做課模型「' + model + '」可以用！（花了 ' + sec + ' 秒）\n\n預先產生課程會用它。');
+  } else {
+    notify('❌ 做課模型「' + model + '」不能用\n\n原因：' + explainCode(code, res.getContentText()) +
+      '\n\n所以預先產生時，程式會自動改用備用的 flash。\n429 或 403：通常要改成付費版才能用這個模型。\n404：回「⚙️ 設定」重新選一個清單裡有的模型。');
+  }
 }
 
 // 列出你的金鑰能用哪些模型（試算表選單「更新模型清單」會直接寫進分頁）

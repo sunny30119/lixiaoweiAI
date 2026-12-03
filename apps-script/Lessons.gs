@@ -239,6 +239,7 @@ function pregenSections(grade, chapter, modeOrCombos, style, budgetMs) {
   sections.forEach(function (s) { combos.forEach(function (c) { tasks.push({ s: s, mode: c.mode, style: c.style }); }); });
   let left = 0;
   let model = '';
+  const skippedModels = {};   // 被跳過的模型 → 原因（例如做課模型額度用完）
   for (let i = 0; i < tasks.length; i++) {
     const s = tasks[i].s, mode = tasks[i].mode, st = tasks[i].style;
     const label = (s.no || s.id) + (multi ? ' ' + versionName(mode, st) : '');
@@ -259,6 +260,7 @@ function pregenSections(grade, chapter, modeOrCombos, style, budgetMs) {
       writeLog(req, { cls: '老師', seat: 0 }, result.model, result.usage, (Date.now() - t1) / 1000, '成功');
       done.push(label);
       model = result.model;
+      (result.tried || []).forEach(function (t) { skippedModels[t.split('：')[0]] = t; });
     } catch (err) {
       const msg = String(err.message || err);
       writeLog(req, { cls: '老師', seat: 0 }, '', null, (Date.now() - t1) / 1000, msg);
@@ -269,6 +271,8 @@ function pregenSections(grade, chapter, modeOrCombos, style, budgetMs) {
   return '「' + chapter.title + '」預先產生結果：\n\n' +
     '✅ 這次做好：' + (done.length ? done.join('、') : '（無）') + '\n' +
     (model ? '🤖 用的模型：' + model + '\n' : '') +
+    (Object.keys(skippedModels).length ? '⚠️ 沒用到的模型（自動改用備用）：\n' +
+      Object.keys(skippedModels).map(function (k) { return '　' + skippedModels[k]; }).join('\n') + '\n' : '') +
     '⏭️ 之前就有：' + (skipped.length ? skipped.join('、') : '（無）') + '\n' +
     (failed.length ? '❌ 失敗：\n' + failed.join('\n') + '\n' : '') +
     (left ? '⏳ 還沒做：' + left + ' 堂\n' : '') +
