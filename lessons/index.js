@@ -17,4 +17,15 @@ window.LESSON_FILES = {
   "g9b-c1-s2": ["learn", "review"],   // 九下 1-2 生活用電
   "g9b-c1-s3": ["learn", "review"],   // 九下 1-3 電池
   "g9b-c1-s4": ["learn", "review"],   // 九下 1-4 電流的化學效應
+  "g9b-c2-s1": ["learn", "review"],   // 九下 2-1 磁鐵與磁場
+  "g9b-c2-s2": ["learn", "review"],   // 九下 2-2 電流的磁效應
+  "g9b-c2-s3": ["learn", "review"],   // 九下 2-3 電流與磁場的交互作用
+  "g9b-c2-s4": ["learn", "review"],   // 九下 2-4 電磁感應
+  "g9b-c3-s1": ["learn", "review"],   // 九下 3-1 地球的大氣
+  "g9b-c3-s2": ["learn", "review"],   // 九下 3-2 天氣現象
+  "g9b-c3-s3": ["learn", "review"],   // 九下 3-3 氣團與鋒面
+  "g9b-c3-s4": ["learn", "review"],   // 九下 3-4 臺灣的災變天氣
+  "g9b-c4-s1": ["learn", "review"],   // 九下 4-1 海洋與大氣的互動
+  "g9b-c4-s2": ["learn", "review"],   // 九下 4-2 全球變遷
+  "g9b-c4-s3": ["learn", "review"],   // 九下 4-3 人與自然的互動
 };
