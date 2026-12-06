@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預先做好的課・逐步預覽</title>
+<style>
+  /* 給老師檢查用：一次看完一堂課每一步的白板、台詞、題目（不給學生看） */
+  :root { --bg: #f6f4ee; --card: #fff; --ink: #1f2328; --muted: #6b7078; --line: #e2ded3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; }
+  select, button { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 8px; border: 1px solid #c9c4b6; background: #fff; }
+  main { padding: 16px; max-width: 1500px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 0; }
+  .card h3 { font-size: 15px; margin: 2px 4px 8px; }
+  svg.board { width: 100%; height: auto; display: block; background: #fff; border: 1px solid #eee; border-radius: 8px; }
+  .say { font-size: 14px; margin: 8px 4px 0; line-height: 1.6; }
+  .say b { color: var(--muted); font-weight: 600; }
+  .ask { font-size: 13px; margin: 6px 4px 0; background: #fff8e0; border-radius: 8px; padding: 6px 8px; }
+  .ask .ok { color: #2a9d55; font-weight: 700; }
+  .wb-text { font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-weight: 600; }
+  #warn { color: #d62828; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>預先做好的課・逐步預覽</h1>
+  <select id="pick"></select>
+  <span id="warn"></span>
+</header>
+<main><div class="grid" id="grid"></div></main>
+
+<script src="../lessons/index.js"></script>
+<script src="../whiteboard.js"></script>
+<script>
+(function () {
+  const pick = document.getElementById("pick");
+  const grid = document.getElementById("grid");
+  const warn = document.getElementById("warn");
+  const files = [];
+  Object.keys(window.LESSON_FILES || {}).forEach(id => window.LESSON_FILES[id].forEach(m => files.push(id + "." + m)));
+  files.forEach(f => { const o = document.createElement("option"); o.value = o.textContent = f; pick.appendChild(o); });
+  const want = new URLSearchParams(location.search).get("f");
+  if (want && files.indexOf(want) >= 0) pick.value = want;
+
+  function load(name) {
+    return new Promise((res, rej) => {
+      if (window.LESSONS && window.LESSONS[name]) return res(window.LESSONS[name]);
+      const s = document.createElement("script");
+      s.src = "../lessons/" + name + ".js?t=" + Date.now();
+      s.onload = () => res((window.LESSONS || {})[name]);
+      s.onerror = () => rej(new Error("讀不到 " + name));
+      document.head.appendChild(s);
+    });
+  }
+  const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+
+  async function show() {
+    grid.innerHTML = ""; warn.textContent = "";
+    history.replaceState(null, "", "?f=" + pick.value);
+    let lesson;
+    try { lesson = await load(pick.value); } catch (e) { warn.textContent = e.message; return; }
+    if (!lesson) { warn.textContent = "檔案載入了，但沒有註冊 window.LESSONS[\"" + pick.value + "\"]"; return; }
+    document.title = lesson.title + "・預覽";
+    let acc = [];          // 白板上累積的指令（遇到 clear 就重來）
+    let bad = 0;
+    for (let i = 0; i < lesson.steps.length; i++) {
+      const st = lesson.steps[i];
+      const draw = st.draw || [];
+      const ci = draw.map(d => d.type).lastIndexOf("clear");
+      acc = ci >= 0 ? draw.slice(ci + 1) : acc.concat(draw);
+      const card = document.createElement("div"); card.className = "card";
+      card.innerHTML = "<h3>第 " + (i + 1) + " / " + lesson.steps.length + " 步</h3>";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 800 560"); svg.setAttribute("class", "board");
+      card.appendChild(svg);
+      const kept = Whiteboard.validate(acc);
+      if (kept.length < acc.filter(d => d.type !== "clear").length) bad++;
+      const wb = new Whiteboard(svg); wb.skip = true;
+      await wb.draw(kept);
+      let html = '<div class="say"><b>老師：</b>' + esc(st.say) + "</div>";
+      if (st.gossip) html += '<div class="say"><b>八卦：</b>' + esc(st.gossip) + "</div>";
+      if (st.ask) {
+        html += '<div class="ask">❓ ' + esc(st.ask.q) + "<br>" + st.ask.options.map((o, k) => (k === st.ask.answer ? '<span class="ok">✔ ' : "　") + esc(o) + (k === st.ask.answer ? "</span>" : "")).join("<br>") +
+          "<br>答對：" + esc(st.ask.right) + "<br>答錯：" + esc(st.ask.wrong) + "</div>";
+      }
+      card.insertAdjacentHTML("beforeend", html);
+      grid.appendChild(card);
+    }
+    if (bad) warn.textContent = "⚠️ 有 " + bad + " 步的畫圖指令被白板丟掉了（格式不對）";
+    document.body.dataset.ready = "1";
+  }
+  pick.onchange = show;
+  show();
+})();
+</script>
+</body>
+</html>

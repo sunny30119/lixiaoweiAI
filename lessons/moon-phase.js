@@ -206,7 +206,8 @@ const lesson = {
   ],
 };
 
-// 註冊兩個名字：用節的 id 找得到，用舊名字 moon 也找得到
-window.LESSONS[lesson.sectionId] = lesson;
+// 2026-12-04 起：7-3 有完整的預先做好的課（lessons/g9a-c7-s3.learn.js，含月相、日月食、潮汐），
+// 這份月相課改成只當「範例課」，用 moon 這個名字找得到，不再佔用 7-3 的位置。
+delete lesson.sectionId;
 window.LESSONS.moon = lesson;
 })();

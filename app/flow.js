@@ -219,9 +219,37 @@
     return Object.keys(all).map(k => all[k]).find(l => fits(l) && l.sectionId === sectionId) || null;
   }
 
+  // 預先做好的課（lessons/index.js 有列的）：點到才去下載那一個檔案
+  const fileLoads = {};
+  function hasLessonFile(sectionId, mode) {
+    const list = (window.LESSON_FILES || {})[sectionId];
+    return Array.isArray(list) && list.indexOf(mode) >= 0;
+  }
+  function loadLessonFile(sectionId, mode) {
+    if (!hasLessonFile(sectionId, mode)) return Promise.resolve(false);
+    const key = sectionId + "." + mode;
+    if (fileLoads[key]) return fileLoads[key];
+    // 版本號跟著 flow.js 的網址走，更新網站時學生不會拿到舊課
+    const me = document.querySelector('script[src*="app/flow.js"]');
+    const ver = me && /[?&]v=([^&]+)/.exec(me.getAttribute("src"));
+    const src = "lessons/" + encodeURIComponent(sectionId) + "." + mode + ".js" + (ver ? "?v=" + ver[1] : "");
+    fileLoads[key] = new Promise(resolve => {
+      const tag = document.createElement("script");
+      let done = false;
+      const finish = ok => { if (done) return; done = true; clearTimeout(timer); if (!ok) delete fileLoads[key]; resolve(ok); };
+      const timer = setTimeout(() => finish(false), 10000);   // 10 秒還沒下載好就放棄，改請 AI 做
+      tag.onload = () => finish(true);
+      tag.onerror = () => finish(false);
+      tag.src = src;
+      document.head.appendChild(tag);
+    });
+    return fileLoads[key];
+  }
+
   async function loadLesson(sectionId, mode, style) {
     try {
       mode = okMode(mode); style = okStyle(style);
+      if (!findHandLesson(sectionId, mode)) await loadLessonFile(sectionId, mode);
       const hand = findHandLesson(sectionId, mode);
       if (hand) {
         const lesson = clone(hand);   // 複製一份，播放器加步驟時不會改到原本的課
@@ -537,7 +565,7 @@
     apiUrl, setApiUrl, isMock, ping,
     login, logout, user, refreshLogin,
     curriculum, findSection, nextSection,
-    loadLesson, ask, stuck,
+    loadLesson, ask, stuck, hasLessonFile,
     recordQuiz, markDone, progress, reportWeird,
     on, off,
     _mock: Mock,   // 測試用

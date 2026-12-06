@@ -85,7 +85,8 @@
   ]
 }
 ```
-- 手寫課程：`lessons/*.js` 用 `window.LESSONS[<sectionId 或名稱>] = {...}` 註冊。月相課 → 掛到九上地科月相那一節的 sectionId（B 負責對應）。
+- 手寫課程：`lessons/*.js` 用 `window.LESSONS[<sectionId 或名稱>] = {...}` 註冊。
+- 預先做好的課（2026-12-06 起）：檔名 `lessons/<sectionId>.<learn|review>.js`，用 `window.LESSONS["<sectionId>.<mode>"]` 註冊，並在 `lessons/index.js` 的 `LESSON_FILES` 登記；網頁點到那一節才載入。月相課 → 掛到九上地科月相那一節的 sectionId（B 負責對應）。
 
 ## 4. 網頁端 JS 介面
 

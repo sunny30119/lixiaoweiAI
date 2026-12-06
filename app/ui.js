@@ -86,6 +86,11 @@
     if (L[sectionId]) return L[sectionId];
     return Object.values(L).find(l => l && l.sectionId === sectionId) || null;
   }
+  // 這一節有沒有預先做好的課（還沒下載也算，用來顯示「老師教材」小標籤）
+  function hasPrebuilt(sectionId) {
+    const f = (window.LESSON_FILES || {})[sectionId];
+    return !!handwritten(sectionId) || (Array.isArray(f) && f.length > 0);
+  }
 
   // =====================================================
   // 系統檢查：別組的檔案沒載入時，在最上面提醒
@@ -235,7 +240,7 @@
       b.appendChild(el("span", "sec-no", s.no || ""));
       b.appendChild(el("span", "sec-title", s.title));
       const badges = el("span", "sec-badges");
-      if (handwritten(s.id)) badges.appendChild(el("span", "chip chip-teacher", "老師教材"));
+      if (hasPrebuilt(s.id)) badges.appendChild(el("span", "chip chip-teacher", "老師教材"));
       const ps = p[s.id];
       if (ps && ps.total) {
         const chip = el("span", "chip chip-score", `答對 ${ps.right || 0}/${ps.total}`);
