@@ -9,4 +9,8 @@ window.LESSON_FILES = {
   "g9a-c7-s1": ["learn", "review"],   // 7-1 宇宙與太陽系
   "g9a-c7-s2": ["learn", "review"],   // 7-2 晝夜與四季
   "g9a-c7-s3": ["learn", "review"],   // 7-3 日地月的相對運動
+  "g9a-c4-s1": ["learn", "review"],   // 4-1 電荷與靜電現象
+  "g9a-c4-s2": ["learn", "review"],   // 4-2 電流
+  "g9a-c4-s3": ["learn", "review"],   // 4-3 電壓
+  "g9a-c4-s4": ["learn", "review"],   // 4-4 歐姆定律與電阻
 };
