@@ -13,4 +13,8 @@ window.LESSON_FILES = {
   "g9a-c4-s2": ["learn", "review"],   // 4-2 電流
   "g9a-c4-s3": ["learn", "review"],   // 4-3 電壓
   "g9a-c4-s4": ["learn", "review"],   // 4-4 歐姆定律與電阻
+  "g9b-c1-s1": ["learn", "review"],   // 九下 1-1 電流的熱效應
+  "g9b-c1-s2": ["learn", "review"],   // 九下 1-2 生活用電
+  "g9b-c1-s3": ["learn", "review"],   // 九下 1-3 電池
+  "g9b-c1-s4": ["learn", "review"],   // 九下 1-4 電流的化學效應
 };
